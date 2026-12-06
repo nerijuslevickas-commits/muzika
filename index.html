@@ -94,16 +94,10 @@ label input{margin-top:6px;font-weight:400}
 
 <section id="v-set" class="view" hidden>
   <h1>Nustatymai</h1>
-  <div id="welcome" class="note" hidden>Sveiki! Kad programėlė galėtų ieškoti panašių dainų, įrašykite nemokamą Last.fm raktą.</div>
-  <label>Last.fm API raktas<input id="kL" autocomplete="off" spellcheck="false"></label>
-  <p class="help">Gaukite čia: <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">last.fm/api/account/create</a>. Prisijunkite, įrašykite el. paštą ir bet kokį programėlės pavadinimą, kitus laukus palikite tuščius. Nukopijuokite „API key“.</p>
+  <p class="help" style="margin-top:0">Panašias dainas programėlė randa per Deezer, tam jokio rakto nereikia.</p>
   <label>YouTube API raktas (nebūtinas)<input id="kY" autocomplete="off" spellcheck="false"></label>
   <p class="help">Su juo dainos groja čia pat. Kaip gauti: <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">console.cloud.google.com</a> → sukurkite projektą → įjunkite „YouTube Data API v3“ → Credentials → Create credentials → API key. Nemokamai užtenka apie 100 naujų dainų per dieną, o jau rastos įsimenamos.</p>
   <button id="bSave" class="primary wide">Išsaugoti</button>
-
-  <h2>Importas iš Last.fm paskyros</h2>
-  <form id="fImp" class="search"><input id="lu" placeholder="Last.fm vartotojo vardas" autocomplete="off" aria-label="Last.fm vartotojo vardas"><button>Importuoti</button></form>
-  <p class="help">Prideda jūsų pamėgtas ir dažniausiai klausomas dainas.</p>
 
   <h2>Atsarginė kopija</h2>
   <p class="help">Duomenys laikomi tik šioje naršyklėje, todėl kartais nusikopijuokite juos.</p>
@@ -133,8 +127,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const load = (k, d) => { try { const v = localStorage.getItem('mz_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem('mz_' + k, JSON.stringify(v)); } catch (e) { toast('Nepavyko išsaugoti duomenų'); } };
-const S = { set: load('set', {lfm:'', yt:''}), liked: load('liked', []), bad: load('bad', []), yc: load('yc', {}),
-            sim: load('sim', {}), hist: load('hist', []), queue: load('queue', []), pos: load('pos', 0) };
+try { localStorage.removeItem('mz_sim'); } catch (e) {}
+const S = { set: load('set', {yt:''}), liked: load('liked', []), bad: load('bad', []), yc: load('yc', {}),
+            sim: load('dsim', {}), hist: load('hist', []), queue: load('queue', []), pos: load('pos', 0) };
 const key = (a, t) => (String(a) + '|' + String(t)).toLowerCase().trim();
 const ytSearchUrl = t => 'https://m.youtube.com/results?search_query=' + encodeURIComponent(t.artist + ' ' + t.title);
 
@@ -148,58 +143,78 @@ function go(v) {
   scrollTo(0, 0);
 }
 
-/* ---------- Last.fm ---------- */
-async function lfm(params) {
-  if (!S.set.lfm) throw new Error('Nėra Last.fm rakto');
-  const u = new URL('https://ws.audioscrobbler.com/2.0/');
-  Object.entries({...params, api_key: S.set.lfm, format: 'json'}).forEach(([k, v]) => u.searchParams.set(k, v));
-  const r = await fetch(u);
-  const j = await r.json();
-  if (j.error) throw new Error('Last.fm: ' + j.message);
-  return j;
+/* ---------- Deezer (free, no key; JSONP because the API sends no CORS headers) ---------- */
+let jpN = 0;
+function jp(path) {
+  return new Promise((res, rej) => {
+    const cb = '__dz' + (++jpN) + '_' + Date.now();
+    const s = document.createElement('script');
+    const done = () => { clearTimeout(t); delete window[cb]; s.remove(); };
+    const t = setTimeout(() => { done(); rej(new Error('Deezer neatsako')); }, 10000);
+    window[cb] = d => { done(); res(d); };
+    s.onerror = () => { done(); rej(new Error('Nepavyko pasiekti Deezer')); };
+    s.src = 'https://api.deezer.com' + path + (path.includes('?') ? '&' : '?') + 'output=jsonp&callback=' + cb;
+    document.head.append(s);
+  });
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function dz(path) {
+  for (let i = 0; i < 3; i++) {
+    const d = await jp(path);
+    if (!d || !d.error) return d || {};
+    if (d.error.code === 4) { await wait(5200); continue; }   // per-second request limit: wait and retry
+    if (d.error.code === 800) return {data: []};               // no data
+    throw new Error('Deezer: ' + (d.error.message || 'klaida'));
+  }
+  throw new Error('Deezer laikinai riboja užklausas, pabandykite po minutės');
 }
 const arr = x => Array.isArray(x) ? x : (x ? [x] : []);
 const WEEK = 7 * 864e5;
+const trk = x => ({artist: x.artist?.name || '', title: x.title_short || x.title || '', aid: x.artist?.id || 0});
+
+async function artistId(t) {
+  if (t.aid) return t.aid;
+  const q = `artist:"${t.artist}" track:"${t.title}"`;
+  let d = await dz('/search?limit=1&q=' + encodeURIComponent(q));
+  let x = arr(d.data)[0];
+  if (!x) { d = await dz('/search/artist?limit=1&q=' + encodeURIComponent(t.artist)); const a = arr(d.data)[0]; return a ? a.id : 0; }
+  return x.artist?.id || 0;
+}
 
 async function similar(t) {
-  const k = key(t.artist, t.title), c = S.sim[k];
+  const aid = await artistId(t);
+  if (!aid) return [];
+  if (!t.aid) { t.aid = aid; save('liked', S.liked); }
+  const k = 'a' + aid, c = S.sim[k];
   if (c && Date.now() - c.ts < WEEK) return c.items;
-  let items = [];
-  try {
-    const j = await lfm({method:'track.getsimilar', artist:t.artist, track:t.title, limit:40, autocorrect:1});
-    items = arr(j.similartracks?.track).map(x => ({artist: x.artist?.name || '', title: x.name, m: +x.match || 0}));
-  } catch (e) {}
-  if (!items.length) {
-    try {
-      const j = await lfm({method:'artist.getsimilar', artist:t.artist, limit:8, autocorrect:1});
-      for (const a of arr(j.similarartists?.artist).slice(0, 6)) {
-        const top = await lfm({method:'artist.gettoptracks', artist:a.name, limit:4});
-        arr(top.toptracks?.track).forEach((x, i) => items.push({artist: a.name, title: x.name, m: (+a.match || 0) * (1 - i * .15)}));
-      }
-    } catch (e) {}
-  }
+  const items = [];
+  const [radio, rel] = await Promise.all([dz(`/artist/${aid}/radio?limit=40`), dz(`/artist/${aid}/related?limit=8`)]);
+  arr(radio.data).forEach(x => { const it = trk(x); it.m = it.aid === aid ? .5 : 1; items.push(it); });
+  const top = await Promise.all(arr(rel.data).slice(0, 3).map(a => dz(`/artist/${a.id}/top?limit=5`)));
+  top.forEach((d, r) => arr(d.data).forEach((x, i) => { const it = trk(x); it.m = (1 - r * .1) * (1 - i * .12); items.push(it); }));
   S.sim[k] = {ts: Date.now(), items};
   const ks = Object.keys(S.sim);
   if (ks.length > 300) ks.sort((a, b) => S.sim[a].ts - S.sim[b].ts).slice(0, ks.length - 300).forEach(x => delete S.sim[x]);
-  save('sim', S.sim);
+  save('dsim', S.sim);
   return items;
 }
 
 function sample(a, n) { const c = [...a]; for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; } return c.slice(0, n); }
 
 async function build() {
-  if (!S.set.lfm) { toast('Pirma įrašykite Last.fm raktą'); go('set'); return; }
   if (!S.liked.length) { toast('Pirma pridėkite bent kelias mėgstamas dainas'); go('likes'); return; }
   const btn = $('#bBuild'); btn.disabled = true;
-  const seeds = sample(S.liked, 12), score = new Map();
+  const seeds = sample(S.liked, 10), score = new Map();
   const excl = new Set([...S.liked, ...S.bad].map(t => key(t.artist, t.title)));
   const recent = new Set(S.hist.slice(-150));
   let done = 0;
   try {
-    for (let i = 0; i < seeds.length; i += 4) {
-      const res = await Promise.all(seeds.slice(i, i + 4).map(similar));
-      done += res.length; status(`Ieškau panašių… ${done}/${seeds.length}`);
-      for (const items of res) for (const it of items) {
+    for (const seed of seeds) {
+      let items = [];
+      try { items = await similar(seed); } catch (e) { if (/riboja/.test(e.message)) throw e; }
+      done++; status(`Ieškau panašių… ${done}/${seeds.length}`);
+      await wait(350);
+      for (const it of items) {
         const k = key(it.artist, it.title);
         if (!it.title || !it.artist || excl.has(k)) continue;
         const o = score.get(k) || {artist: it.artist, title: it.title, s: 0, n: 0};
@@ -286,7 +301,7 @@ async function openAll() {
 function isLiked(t) { const k = key(t.artist, t.title); return S.liked.some(x => key(x.artist, x.title) === k); }
 function like(t) {
   if (isLiked(t)) { toast('Jau yra jūsų sąraše'); return; }
-  S.liked.unshift({artist: t.artist, title: t.title, at: Date.now()}); save('liked', S.liked);
+  S.liked.unshift({artist: t.artist, title: t.title, aid: t.aid || 0, at: Date.now()}); save('liked', S.liked);
   const k = key(t.artist, t.title); S.bad = S.bad.filter(x => key(x.artist, x.title) !== k); save('bad', S.bad);
   renderLiked(); toast('Pridėta prie mėgstamų');
 }
@@ -294,23 +309,11 @@ let found = [];
 async function search(q) {
   status('Ieškau…');
   try {
-    const j = await lfm({method:'track.search', track:q, limit:15});
-    found = arr(j.results?.trackmatches?.track).map(x => ({artist: x.artist, title: x.name}));
+    const d = await dz('/search?limit=15&q=' + encodeURIComponent(q));
+    const seen = new Set();
+    found = arr(d.data).map(trk).filter(t => { const k = key(t.artist, t.title); if (!t.title || seen.has(k)) return false; seen.add(k); return true; });
     renderResults();
     if (!found.length) toast('Nieko nerasta');
-  } catch (e) { toast(e.message); }
-  status('');
-}
-async function importUser(u) {
-  status('Importuoju…'); let n = 0;
-  try {
-    const a = await lfm({method:'user.getlovedtracks', user:u, limit:200});
-    const b = await lfm({method:'user.gettoptracks', user:u, limit:100, period:'12month'});
-    for (const x of [...arr(a.lovedtracks?.track), ...arr(b.toptracks?.track)]) {
-      const t = {artist: x.artist?.name || x.artist?.['#text'] || '', title: x.name};
-      if (t.artist && t.title && !isLiked(t)) { S.liked.push({...t, at: Date.now()}); n++; }
-    }
-    save('liked', S.liked); renderLiked(); toast(`Importuota dainų: ${n}`);
   } catch (e) { toast(e.message); }
   status('');
 }
@@ -354,11 +357,9 @@ $('#fSearch').addEventListener('submit', e => { e.preventDefault(); const q = $(
 $('#results').addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (b) { like(found[+b.dataset.add]); b.disabled = true; } });
 $('#liked').addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) { S.liked.splice(+b.dataset.del, 1); save('liked', S.liked); renderLiked(); } });
 $('#bSave').addEventListener('click', () => {
-  S.set = {lfm: $('#kL').value.trim(), yt: $('#kY').value.trim()}; save('set', S.set);
-  $('#welcome').hidden = !!S.set.lfm; loadYT(); toast('Išsaugota');
-  if (S.set.lfm && !S.liked.length) go('likes');
+  S.set = {...S.set, yt: $('#kY').value.trim()}; save('set', S.set);
+  loadYT(); toast('Išsaugota');
 });
-$('#fImp').addEventListener('submit', e => { e.preventDefault(); const u = $('#lu').value.trim(); if (u) importUser(u); });
 $('#bCopy').addEventListener('click', async () => {
   const txt = JSON.stringify({liked: S.liked, bad: S.bad});
   $('#tx').value = txt;
@@ -367,16 +368,16 @@ $('#bCopy').addEventListener('click', async () => {
 $('#bPaste').addEventListener('click', () => {
   try {
     const d = JSON.parse($('#tx').value); let n = 0;
-    for (const t of arr(d.liked)) if (t && t.artist && t.title && !isLiked(t)) { S.liked.push({artist: String(t.artist), title: String(t.title), at: t.at || Date.now()}); n++; }
+    for (const t of arr(d.liked)) if (t && t.artist && t.title && !isLiked(t)) { S.liked.push({artist: String(t.artist), title: String(t.title), aid: +t.aid || 0, at: t.at || Date.now()}); n++; }
     for (const t of arr(d.bad)) if (t && t.artist && t.title) S.bad.push({artist: String(t.artist), title: String(t.title)});
     save('liked', S.liked); save('bad', S.bad); renderLiked(); toast(`Įkelta dainų: ${n}`);
   } catch (e) { toast('Tekstas netinka. Įklijuokite visą kopiją.'); }
 });
 
 /* ---------- Start ---------- */
-$('#kL').value = S.set.lfm; $('#kY').value = S.set.yt;
+$('#kY').value = S.set.yt || '';
 renderNow(); renderQueue(); renderLiked(); loadYT();
-if (!S.set.lfm) { $('#welcome').hidden = false; go('set'); }
+if (!S.liked.length) go('likes');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 </script>
