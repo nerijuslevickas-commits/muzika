@@ -36,6 +36,7 @@ input,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:10
 label{display:block;font-weight:600;margin-top:16px}
 label input{margin-top:6px;font-weight:400}
 .help{color:var(--mute);font-size:14px;margin:6px 0 0}
+.ok{color:#5fd49a}.bad{color:#ff8a70}
 .note{background:#2a1a16;border:1px solid #5a2e22;border-radius:12px;padding:12px 14px;margin-bottom:8px}
 </style>
 </head>
@@ -97,13 +98,15 @@ label input{margin-top:6px;font-weight:400}
   <p class="help" style="margin-top:0">Panašias dainas programėlė randa per Deezer, tam jokio rakto nereikia.</p>
   <label>YouTube API raktas (nebūtinas)<input id="kY" autocomplete="off" spellcheck="false"></label>
   <p class="help">Su juo dainos groja čia pat. Kaip gauti: <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">console.cloud.google.com</a> → sukurkite projektą → įjunkite „YouTube Data API v3“ → Credentials → Create credentials → API key. Nemokamai užtenka apie 100 naujų dainų per dieną, o jau rastos įsimenamos.</p>
-  <button id="bSave" class="primary wide">Išsaugoti</button>
+  <p id="kStat" class="help" aria-live="polite"></p>
+  <button id="bSave" class="primary wide">Išsaugoti ir patikrinti</button>
 
   <h2>Atsarginė kopija</h2>
   <p class="help">Duomenys laikomi tik šioje naršyklėje, todėl kartais nusikopijuokite juos.</p>
   <div class="row2"><button id="bCopy">Kopijuoti</button><button id="bPaste">Įkelti iš teksto</button></div>
   <textarea id="tx" rows="4" style="margin-top:8px" placeholder="Čia įklijuokite kopiją ir spauskite „Įkelti iš teksto“" aria-label="Kopijos tekstas"></textarea>
   <p class="help" style="margin-top:16px">Kad muzika grotų ir užrakinus ekraną, Brave nustatymuose skiltyje „Media“ įjunkite foninį grojimą („Background audio“).</p>
+  <p class="help">Programėlės versija 3</p>
 </section>
 </main>
 
@@ -152,7 +155,7 @@ function jp(path) {
     const done = () => { clearTimeout(t); delete window[cb]; s.remove(); };
     const t = setTimeout(() => { done(); rej(new Error('Deezer neatsako')); }, 10000);
     window[cb] = d => { done(); res(d); };
-    s.onerror = () => { done(); rej(new Error('Nepavyko pasiekti Deezer')); };
+    s.onerror = () => { done(); rej(new Error('Nepavyko pasiekti Deezer. Jei naudojate Brave, šiai svetainei išjunkite Shields (liūto piktograma adreso juostoje).')); };
     s.src = 'https://api.deezer.com' + path + (path.includes('?') ? '&' : '?') + 'output=jsonp&callback=' + cb;
     document.head.append(s);
   });
@@ -242,12 +245,37 @@ async function vid(t) {
   const u = new URL('https://www.googleapis.com/youtube/v3/search');
   Object.entries({part:'snippet', type:'video', videoEmbeddable:'true', maxResults:1, q:`${t.artist} ${t.title}`, key:S.set.yt}).forEach(([a, b]) => u.searchParams.set(a, b));
   const j = await (await fetch(u)).json();
-  if (j.error) throw new Error(j.error.code === 403 ? 'YouTube dienos limitas baigėsi arba raktas netinka' : 'YouTube: ' + j.error.message);
+  if (j.error) throw new Error(ytErr(j.error));
   const id = j.items?.[0]?.id?.videoId || '';
   S.yc[k] = id;
   const ks = Object.keys(S.yc); if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(x => delete S.yc[x]);
   save('yc', S.yc);
   return id;
+}
+
+function ytErr(e) {
+  const r = (e.errors && e.errors[0] && e.errors[0].reason) || '', m = String(e.message || '');
+  if (r === 'quotaExceeded' || r === 'dailyLimitExceeded') return 'YouTube šios dienos limitas baigėsi, rytoj vėl veiks';
+  if (/referer|referrer/i.test(m + r)) return 'YouTube raktas neleidžia šio adreso. Raktas gali įsigalioti tik po kelių minučių.';
+  if (r === 'keyInvalid' || /API key not valid/i.test(m)) return 'YouTube raktas neteisingas. Nukopijuokite jį dar kartą.';
+  if (r === 'accessNotConfigured' || /has not been used|disabled/i.test(m)) return 'Google Cloud projekte neįjungtas YouTube Data API v3';
+  return 'YouTube: ' + m;
+}
+async function ytCheck() {
+  const st = $('#kStat');
+  if (!S.set.yt) { st.className = 'help'; st.textContent = 'Raktas neįrašytas. Be jo dainos atsidaro YouTube svetainėje.'; return; }
+  st.className = 'help'; st.textContent = 'Raktas išsaugotas (baigiasi …' + S.set.yt.slice(-4) + '). Tikrinu…';
+  try {
+    const u = 'https://www.googleapis.com/youtube/v3/search?part=id&type=video&maxResults=1&q=music&key=' + encodeURIComponent(S.set.yt);
+    const j = await (await fetch(u)).json();
+    if (j.error) { st.className = 'help bad'; st.textContent = 'Raktas išsaugotas, bet neveikia: ' + ytErr(j.error); return; }
+    st.className = 'help ok'; st.textContent = 'Raktas išsaugotas ir veikia ✓';
+  } catch (e) { st.className = 'help bad'; st.textContent = 'Nepavyko patikrinti rakto: ' + e.message; }
+}
+function keyStatus() {
+  const st = $('#kStat');
+  st.className = 'help';
+  st.textContent = S.set.yt ? 'Raktas išsaugotas (baigiasi …' + S.set.yt.slice(-4) + ').' : 'Raktas neįrašytas. Be jo dainos atsidaro YouTube svetainėje.';
 }
 
 let P = null, ready = false, wantPlay = false, fails = 0;
@@ -357,8 +385,10 @@ $('#fSearch').addEventListener('submit', e => { e.preventDefault(); const q = $(
 $('#results').addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (b) { like(found[+b.dataset.add]); b.disabled = true; } });
 $('#liked').addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) { S.liked.splice(+b.dataset.del, 1); save('liked', S.liked); renderLiked(); } });
 $('#bSave').addEventListener('click', () => {
-  S.set = {...S.set, yt: $('#kY').value.trim()}; save('set', S.set);
-  loadYT(); toast('Išsaugota');
+  const v = $('#kY').value.replace(/["'\s]/g, '');
+  $('#kY').value = v;
+  S.set = {...S.set, yt: v}; save('set', S.set);
+  loadYT(); toast(v ? 'Raktas išsaugotas' : 'Raktas pašalintas'); ytCheck();
 });
 $('#bCopy').addEventListener('click', async () => {
   const txt = JSON.stringify({liked: S.liked, bad: S.bad});
@@ -375,10 +405,12 @@ $('#bPaste').addEventListener('click', () => {
 });
 
 /* ---------- Start ---------- */
-$('#kY').value = S.set.yt || '';
+if (!S.set.yt && /^AIza/.test(S.set.lfm || '')) { S.set.yt = S.set.lfm; }
+delete S.set.lfm; save('set', S.set);
+$('#kY').value = S.set.yt || ''; keyStatus();
 renderNow(); renderQueue(); renderLiked(); loadYT();
 if (!S.liked.length) go('likes');
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update()).catch(() => {});
 }
 </script>
 </body>
