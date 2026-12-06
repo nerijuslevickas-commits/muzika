@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121417">
+<title>Muzika</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE: calm night radio. IDEA: a record sleeve with a coral label. PICTURE: the player itself.
+   COLOUR: near-black ground, coral accent, soft lilac support. TYPE: system sans, bold titles. LAYOUT: one column, bottom tabs. */
+:root{color-scheme:dark;--bg:#121417;--card:#1b1e24;--line:#2b2f37;--ink:#f2efe9;--mute:#9ba0a9;--acc:#ff6b4a;--acc2:#b7a6ff}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+body{padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+a{color:var(--acc2)}
+h1{font-size:28px;line-height:1.1;margin:8px 0 16px}
+h2{font-size:18px;margin:28px 0 10px;display:flex;gap:8px;align-items:baseline}
+.mute{color:var(--mute);font-weight:400;font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px max(4vw,16px)}
+.logo{display:flex;align-items:center;gap:10px;font-size:20px}
+.logo svg{width:30px;height:30px}
+#status{font-size:13px;text-align:end}
+main{max-width:720px;margin:0 auto;padding:0 max(4vw,16px)}
+.btn,button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;text-align:center}
+.btn:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+.primary{background:var(--acc);border-color:var(--acc);color:#1a0d09;font-weight:600}
+.ghost{background:transparent}
+.wide{width:100%;margin-top:10px}
+button:disabled{opacity:.5}
+input,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#0d0f12;color:var(--ink)}
+label{display:block;font-weight:600;margin-top:16px}
+label input{margin-top:6px;font-weight:400}
+.help{color:var(--mute);font-size:14px;margin:6px 0 0}
+.note{background:#2a1a16;border:1px solid #5a2e22;border-radius:12px;padding:12px 14px;margin-bottom:8px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#0b0c0e" stroke="#2b2f37"/><circle cx="32" cy="32" r="21" fill="none" stroke="#23262c" stroke-width="2"/><circle cx="32" cy="32" r="12" fill="#ff6b4a"/><circle cx="32" cy="32" r="2.5" fill="#121417"/></svg><b>Muzika</b></div>
+  <span id="status" class="mute" aria-live="polite"></span>
+</header>
+
+<main>
+<style>
+.player{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.player iframe,#yt{position:absolute;inset:0;width:100%;height:100%;border:0}
+.noyt{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;color:var(--mute);font-size:14px;background:#0b0c0e}
+.now{margin:16px 0 12px}
+.now .t{font-size:24px;font-weight:700;line-height:1.15;text-wrap:balance}
+.ctl button,.row2 .btn,.row2 button{white-space:nowrap;padding:0 8px}
+.ctl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.list li{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 12px}
+.list li.cur{background:#2a1a16;border-color:#5a2e22}
+.list .tx{flex:1;cursor:pointer;padding:4px 0}
+.list .tx b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .tx span{display:block;color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .sm{min-height:40px;min-width:44px;padding:0 10px;font-size:14px;flex:none}
+.empty{color:var(--mute);font-size:14px;padding:10px 0}
+.search{display:flex;gap:8px}
+.search input{flex:1}
+</style>
+<section id="v-play" class="view">
+  <div class="player"><div id="yt"></div><div id="noyt" class="noyt">Kai nustatymuose bus YouTube raktas, dainos gros čia. Be jo spauskite „Ši daina YouTube“.</div></div>
+  <div class="now"><div id="nTitle" class="t">Niekas negroja</div><div id="nArtist" class="mute">Pridėkite mėgstamų dainų ir sudarykite grojaraštį</div></div>
+  <div class="ctl">
+    <button id="bLike">♥ Patinka</button>
+    <button id="bBad">Nepatinka</button>
+    <button id="bNext">Kitas ›</button>
+  </div>
+  <div class="row2">
+    <a id="aYT" class="btn ghost" href="https://m.youtube.com" target="_blank" rel="noopener">Ši daina YouTube</a>
+    <button id="bAll" class="ghost">Visa eilė YouTube</button>
+  </div>
+  <button id="bBuild" class="primary wide">Naujas grojaraštis</button>
+  <a id="aAll" class="btn primary wide" hidden target="_blank" rel="noopener">Atidaryti grojaraštį YouTube ›</a>
+  <h2>Eilė <span id="qCount" class="mute"></span></h2>
+  <ol id="queue" class="list"></ol>
+</section>
+
+<section id="v-likes" class="view" hidden>
+  <h1>Mėgstamos dainos</h1>
+  <form id="fSearch" class="search"><input id="q" type="search" placeholder="Daina arba atlikėjas" autocomplete="off" aria-label="Paieška"><button class="primary">Ieškoti</button></form>
+  <ul id="results" class="list" style="margin-top:10px"></ul>
+  <h2>Jūsų sąrašas <span id="lCount" class="mute"></span></h2>
+  <ul id="liked" class="list"></ul>
+</section>
+
+<section id="v-set" class="view" hidden>
+  <h1>Nustatymai</h1>
+  <div id="welcome" class="note" hidden>Sveiki! Kad programėlė galėtų ieškoti panašių dainų, įrašykite nemokamą Last.fm raktą.</div>
+  <label>Last.fm API raktas<input id="kL" autocomplete="off" spellcheck="false"></label>
+  <p class="help">Gaukite čia: <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">last.fm/api/account/create</a>. Prisijunkite, įrašykite el. paštą ir bet kokį programėlės pavadinimą, kitus laukus palikite tuščius. Nukopijuokite „API key“.</p>
+  <label>YouTube API raktas (nebūtinas)<input id="kY" autocomplete="off" spellcheck="false"></label>
+  <p class="help">Su juo dainos groja čia pat. Kaip gauti: <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">console.cloud.google.com</a> → sukurkite projektą → įjunkite „YouTube Data API v3“ → Credentials → Create credentials → API key. Nemokamai užtenka apie 100 naujų dainų per dieną, o jau rastos įsimenamos.</p>
+  <button id="bSave" class="primary wide">Išsaugoti</button>
+
+  <h2>Importas iš Last.fm paskyros</h2>
+  <form id="fImp" class="search"><input id="lu" placeholder="Last.fm vartotojo vardas" autocomplete="off" aria-label="Last.fm vartotojo vardas"><button>Importuoti</button></form>
+  <p class="help">Prideda jūsų pamėgtas ir dažniausiai klausomas dainas.</p>
+
+  <h2>Atsarginė kopija</h2>
+  <p class="help">Duomenys laikomi tik šioje naršyklėje, todėl kartais nusikopijuokite juos.</p>
+  <div class="row2"><button id="bCopy">Kopijuoti</button><button id="bPaste">Įkelti iš teksto</button></div>
+  <textarea id="tx" rows="4" style="margin-top:8px" placeholder="Čia įklijuokite kopiją ir spauskite „Įkelti iš teksto“" aria-label="Kopijos tekstas"></textarea>
+  <p class="help" style="margin-top:16px">Kad muzika grotų ir užrakinus ekraną, Brave nustatymuose skiltyje „Media“ įjunkite foninį grojimą („Background audio“).</p>
+</section>
+</main>
+
+<style>
+.nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#0d0f12;border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+.nav button{background:transparent;border:0;color:var(--mute);min-height:52px}
+.nav button.on{color:var(--ink);font-weight:700}
+.nav button.on::after{content:"";display:block;width:6px;height:6px;border-radius:50%;background:var(--acc);margin-left:6px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:var(--ink);color:#121417;padding:10px 16px;border-radius:12px;width:max-content;max-width:min(92vw,520px);font-size:15px;box-shadow:0 6px 24px #0008}
+</style>
+<nav class="nav">
+  <button data-v="play" class="on">Groti</button>
+  <button data-v="likes">Mėgstami</button>
+  <button data-v="set">Nustatymai</button>
+</nav>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load = (k, d) => { try { const v = localStorage.getItem('mz_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem('mz_' + k, JSON.stringify(v)); } catch (e) { toast('Nepavyko išsaugoti duomenų'); } };
+const S = { set: load('set', {lfm:'', yt:''}), liked: load('liked', []), bad: load('bad', []), yc: load('yc', {}),
+            sim: load('sim', {}), hist: load('hist', []), queue: load('queue', []), pos: load('pos', 0) };
+const key = (a, t) => (String(a) + '|' + String(t)).toLowerCase().trim();
+const ytSearchUrl = t => 'https://m.youtube.com/results?search_query=' + encodeURIComponent(t.artist + ' ' + t.title);
+
+let tt;
+function toast(m) { const el = $('#toast'); el.textContent = m; el.hidden = false; clearTimeout(tt); tt = setTimeout(() => el.hidden = true, 3500); }
+function status(m) { $('#status').textContent = m || ''; }
+
+function go(v) {
+  document.querySelectorAll('.view').forEach(s => s.hidden = s.id !== 'v-' + v);
+  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  scrollTo(0, 0);
+}
+
+/* ---------- Last.fm ---------- */
+async function lfm(params) {
+  if (!S.set.lfm) throw new Error('Nėra Last.fm rakto');
+  const u = new URL('https://ws.audioscrobbler.com/2.0/');
+  Object.entries({...params, api_key: S.set.lfm, format: 'json'}).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetch(u);
+  const j = await r.json();
+  if (j.error) throw new Error('Last.fm: ' + j.message);
+  return j;
+}
+const arr = x => Array.isArray(x) ? x : (x ? [x] : []);
+const WEEK = 7 * 864e5;
+
+async function similar(t) {
+  const k = key(t.artist, t.title), c = S.sim[k];
+  if (c && Date.now() - c.ts < WEEK) return c.items;
+  let items = [];
+  try {
+    const j = await lfm({method:'track.getsimilar', artist:t.artist, track:t.title, limit:40, autocorrect:1});
+    items = arr(j.similartracks?.track).map(x => ({artist: x.artist?.name || '', title: x.name, m: +x.match || 0}));
+  } catch (e) {}
+  if (!items.length) {
+    try {
+      const j = await lfm({method:'artist.getsimilar', artist:t.artist, limit:8, autocorrect:1});
+      for (const a of arr(j.similarartists?.artist).slice(0, 6)) {
+        const top = await lfm({method:'artist.gettoptracks', artist:a.name, limit:4});
+        arr(top.toptracks?.track).forEach((x, i) => items.push({artist: a.name, title: x.name, m: (+a.match || 0) * (1 - i * .15)}));
+      }
+    } catch (e) {}
+  }
+  S.sim[k] = {ts: Date.now(), items};
+  const ks = Object.keys(S.sim);
+  if (ks.length > 300) ks.sort((a, b) => S.sim[a].ts - S.sim[b].ts).slice(0, ks.length - 300).forEach(x => delete S.sim[x]);
+  save('sim', S.sim);
+  return items;
+}
+
+function sample(a, n) { const c = [...a]; for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; } return c.slice(0, n); }
+
+async function build() {
+  if (!S.set.lfm) { toast('Pirma įrašykite Last.fm raktą'); go('set'); return; }
+  if (!S.liked.length) { toast('Pirma pridėkite bent kelias mėgstamas dainas'); go('likes'); return; }
+  const btn = $('#bBuild'); btn.disabled = true;
+  const seeds = sample(S.liked, 12), score = new Map();
+  const excl = new Set([...S.liked, ...S.bad].map(t => key(t.artist, t.title)));
+  const recent = new Set(S.hist.slice(-150));
+  let done = 0;
+  try {
+    for (let i = 0; i < seeds.length; i += 4) {
+      const res = await Promise.all(seeds.slice(i, i + 4).map(similar));
+      done += res.length; status(`Ieškau panašių… ${done}/${seeds.length}`);
+      for (const items of res) for (const it of items) {
+        const k = key(it.artist, it.title);
+        if (!it.title || !it.artist || excl.has(k)) continue;
+        const o = score.get(k) || {artist: it.artist, title: it.title, s: 0, n: 0};
+        o.s += it.m; o.n++; score.set(k, o);
+      }
+    }
+    const list = [...score.values()].map(o => ({...o, w: (o.s + o.n * .15) * (recent.has(key(o.artist, o.title)) ? .2 : 1) * (.6 + Math.random() * .8)}));
+    list.sort((a, b) => b.w - a.w);
+    const per = {}, q = [];
+    for (const o of list) { const a = o.artist.toLowerCase(); per[a] = (per[a] || 0) + 1; if (per[a] > 2) continue; q.push({artist: o.artist, title: o.title}); if (q.length >= 40) break; }
+    if (!q.length) { toast('Panašių dainų nerasta. Pridėkite daugiau mėgstamų.'); return; }
+    S.queue = q; S.pos = 0; save('queue', q); save('pos', 0);
+    $('#aAll').hidden = true;
+    renderQueue(); playAt(0);
+    toast(`Sudaryta ${q.length} dainų eilė`);
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; status(''); }
+}
+
+/* ---------- YouTube ---------- */
+async function vid(t) {
+  const k = key(t.artist, t.title);
+  if (k in S.yc) return S.yc[k];
+  if (!S.set.yt) return '';
+  const u = new URL('https://www.googleapis.com/youtube/v3/search');
+  Object.entries({part:'snippet', type:'video', videoEmbeddable:'true', maxResults:1, q:`${t.artist} ${t.title}`, key:S.set.yt}).forEach(([a, b]) => u.searchParams.set(a, b));
+  const j = await (await fetch(u)).json();
+  if (j.error) throw new Error(j.error.code === 403 ? 'YouTube dienos limitas baigėsi arba raktas netinka' : 'YouTube: ' + j.error.message);
+  const id = j.items?.[0]?.id?.videoId || '';
+  S.yc[k] = id;
+  const ks = Object.keys(S.yc); if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(x => delete S.yc[x]);
+  save('yc', S.yc);
+  return id;
+}
+
+let P = null, ready = false, wantPlay = false, fails = 0;
+function loadYT() {
+  $('#noyt').hidden = !!S.set.yt;
+  if (!S.set.yt || window.YT || document.getElementById('ytapi')) return;
+  const s = document.createElement('script'); s.id = 'ytapi'; s.src = 'https://www.youtube.com/iframe_api'; document.head.append(s);
+}
+window.onYouTubeIframeAPIReady = () => {
+  P = new YT.Player('yt', {width: '100%', height: '100%',
+    playerVars: {playsinline: 1, rel: 0, origin: location.origin},
+    events: {
+      onReady: () => { ready = true; if (wantPlay) playAt(S.pos); },
+      onStateChange: e => { if (e.data === YT.PlayerState.PLAYING) fails = 0; if (e.data === YT.PlayerState.ENDED) next(); },
+      onError: () => { if (++fails > 5) { toast('Kelios dainos iš eilės negroja, sustojau'); return; } toast('Šios dainos groti nepavyko, praleidžiu'); next(); }
+    }});
+};
+
+async function playAt(i) {
+  if (!S.queue.length) return;
+  S.pos = Math.max(0, Math.min(i, S.queue.length - 1)); save('pos', S.pos);
+  const t = S.queue[S.pos];
+  S.hist.push(key(t.artist, t.title)); if (S.hist.length > 500) S.hist = S.hist.slice(-500); save('hist', S.hist);
+  renderNow(); renderQueue();
+  if (!S.set.yt) return;
+  if (!ready) { wantPlay = true; loadYT(); return; }
+  try {
+    const id = await vid(t);
+    if (S.queue[S.pos] !== t) return;
+    if (!id) { toast('YouTube šios dainos nerado, praleidžiu'); if (++fails <= 5) next(); return; }
+    $('#aYT').href = 'https://m.youtube.com/watch?v=' + id;
+    P.loadVideoById(id);
+  } catch (e) { toast(e.message); }
+}
+function next() { if (S.pos < S.queue.length - 1) playAt(S.pos + 1); else toast('Eilė baigėsi. Spauskite „Naujas grojaraštis“.'); }
+
+async function openAll() {
+  if (!S.set.yt) { toast('Tam reikia YouTube rakto. Be jo atidarykite dainas po vieną.'); return; }
+  const b = $('#bAll'); b.disabled = true;
+  const ids = [];
+  try {
+    for (const t of S.queue.slice(S.pos, S.pos + 25)) { const id = await vid(t); if (id) ids.push(id); status(`Ruošiu grojaraštį… ${ids.length}`); }
+  } catch (e) { toast(e.message); }
+  b.disabled = false; status('');
+  if (!ids.length) return;
+  const a = $('#aAll'); a.href = 'https://www.youtube.com/watch_videos?video_ids=' + ids.join(','); a.hidden = false;
+  toast('Grojaraštis paruoštas, spauskite mygtuką žemiau');
+}
+
+/* ---------- Likes ---------- */
+function isLiked(t) { const k = key(t.artist, t.title); return S.liked.some(x => key(x.artist, x.title) === k); }
+function like(t) {
+  if (isLiked(t)) { toast('Jau yra jūsų sąraše'); return; }
+  S.liked.unshift({artist: t.artist, title: t.title, at: Date.now()}); save('liked', S.liked);
+  const k = key(t.artist, t.title); S.bad = S.bad.filter(x => key(x.artist, x.title) !== k); save('bad', S.bad);
+  renderLiked(); toast('Pridėta prie mėgstamų');
+}
+let found = [];
+async function search(q) {
+  status('Ieškau…');
+  try {
+    const j = await lfm({method:'track.search', track:q, limit:15});
+    found = arr(j.results?.trackmatches?.track).map(x => ({artist: x.artist, title: x.name}));
+    renderResults();
+    if (!found.length) toast('Nieko nerasta');
+  } catch (e) { toast(e.message); }
+  status('');
+}
+async function importUser(u) {
+  status('Importuoju…'); let n = 0;
+  try {
+    const a = await lfm({method:'user.getlovedtracks', user:u, limit:200});
+    const b = await lfm({method:'user.gettoptracks', user:u, limit:100, period:'12month'});
+    for (const x of [...arr(a.lovedtracks?.track), ...arr(b.toptracks?.track)]) {
+      const t = {artist: x.artist?.name || x.artist?.['#text'] || '', title: x.name};
+      if (t.artist && t.title && !isLiked(t)) { S.liked.push({...t, at: Date.now()}); n++; }
+    }
+    save('liked', S.liked); renderLiked(); toast(`Importuota dainų: ${n}`);
+  } catch (e) { toast(e.message); }
+  status('');
+}
+
+/* ---------- Render ---------- */
+const row = (t, btns) => `<div class="tx"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>${btns}`;
+function renderNow() {
+  const t = S.queue[S.pos];
+  $('#nTitle').textContent = t ? t.title : 'Niekas negroja';
+  $('#nArtist').textContent = t ? t.artist : 'Pridėkite mėgstamų dainų ir sudarykite grojaraštį';
+  const id = t && S.yc[key(t.artist, t.title)];
+  $('#aYT').href = t ? (id ? 'https://m.youtube.com/watch?v=' + id : ytSearchUrl(t)) : 'https://m.youtube.com';
+}
+function renderQueue() {
+  $('#qCount').textContent = S.queue.length ? `${S.pos + 1} iš ${S.queue.length}` : '';
+  $('#queue').innerHTML = S.queue.length ? S.queue.map((t, i) => `<li class="${i === S.pos ? 'cur' : ''}" data-i="${i}">${row(t, `<a class="btn sm ghost" href="${esc(ytSearchUrl(t))}" target="_blank" rel="noopener" aria-label="Atidaryti YouTube">YT</a>`)}</li>`).join('')
+    : '<li class="empty" style="background:none;border:0">Eilė tuščia. Spauskite „Naujas grojaraštis“.</li>';
+}
+function renderLiked() {
+  $('#lCount').textContent = S.liked.length ? `(${S.liked.length})` : '';
+  $('#liked').innerHTML = S.liked.length ? S.liked.map((t, i) => `<li data-i="${i}">${row(t, `<button class="sm ghost" data-del="${i}" aria-label="Pašalinti">✕</button>`)}</li>`).join('')
+    : '<li class="empty" style="background:none;border:0">Kol kas tuščia. Susiraskite dainą viršuje ir spauskite +.</li>';
+}
+function renderResults() {
+  $('#results').innerHTML = found.map((t, i) => `<li>${row(t, `<button class="sm primary" data-add="${i}" aria-label="Pridėti">+</button>`)}</li>`).join('');
+}
+
+/* ---------- Events ---------- */
+document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.v)));
+$('#bBuild').addEventListener('click', build);
+$('#bNext').addEventListener('click', next);
+$('#bLike').addEventListener('click', () => { const t = S.queue[S.pos]; if (t) like(t); });
+$('#bBad').addEventListener('click', () => {
+  const t = S.queue[S.pos]; if (!t) return;
+  S.bad.push({artist: t.artist, title: t.title}); if (S.bad.length > 2000) S.bad.shift(); save('bad', S.bad);
+  toast('Šios dainos daugiau nesiūlysiu'); next();
+});
+$('#bAll').addEventListener('click', openAll);
+$('#queue').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li && !e.target.closest('a')) playAt(+li.dataset.i); });
+$('#fSearch').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) search(q); });
+$('#results').addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (b) { like(found[+b.dataset.add]); b.disabled = true; } });
+$('#liked').addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) { S.liked.splice(+b.dataset.del, 1); save('liked', S.liked); renderLiked(); } });
+$('#bSave').addEventListener('click', () => {
+  S.set = {lfm: $('#kL').value.trim(), yt: $('#kY').value.trim()}; save('set', S.set);
+  $('#welcome').hidden = !!S.set.lfm; loadYT(); toast('Išsaugota');
+  if (S.set.lfm && !S.liked.length) go('likes');
+});
+$('#fImp').addEventListener('submit', e => { e.preventDefault(); const u = $('#lu').value.trim(); if (u) importUser(u); });
+$('#bCopy').addEventListener('click', async () => {
+  const txt = JSON.stringify({liked: S.liked, bad: S.bad});
+  $('#tx').value = txt;
+  try { await navigator.clipboard.writeText(txt); toast('Nukopijuota. Išsisaugokite kur nors.'); } catch (e) { toast('Pažymėkite tekstą laukelyje ir nukopijuokite'); }
+});
+$('#bPaste').addEventListener('click', () => {
+  try {
+    const d = JSON.parse($('#tx').value); let n = 0;
+    for (const t of arr(d.liked)) if (t && t.artist && t.title && !isLiked(t)) { S.liked.push({artist: String(t.artist), title: String(t.title), at: t.at || Date.now()}); n++; }
+    for (const t of arr(d.bad)) if (t && t.artist && t.title) S.bad.push({artist: String(t.artist), title: String(t.title)});
+    save('liked', S.liked); save('bad', S.bad); renderLiked(); toast(`Įkelta dainų: ${n}`);
+  } catch (e) { toast('Tekstas netinka. Įklijuokite visą kopiją.'); }
+});
+
+/* ---------- Start ---------- */
+$('#kL').value = S.set.lfm; $('#kY').value = S.set.yt;
+renderNow(); renderQueue(); renderLiked(); loadYT();
+if (!S.set.lfm) { $('#welcome').hidden = false; go('set'); }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
